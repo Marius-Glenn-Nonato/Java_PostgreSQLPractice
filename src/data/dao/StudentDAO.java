@@ -13,11 +13,14 @@ public class StudentDAO implements DAO<Student, Integer>{
     private static final Logger LOGGER = Logger.getLogger(StudentDAO.class.getName());
     private static final String SQL_GET_ALL_STUDENTS = "SELECT * FROM students";
     private static final String SQL_GET_STUDENT_BY_ID = "SELECT * FROM students WHERE student_id = ?";
+    private static final String SQL_INSERT_STUDENT =    "INSERT INTO students (first_name, last_name, email, age, course, year_level) VALUES (?, ?, ?, ?, ?, ?)";;
     @Override
     public List<Student> getAll() {
         List<Student> students = new ArrayList<>();
         Connection conn = DatabaseUtils.getConnection();
-        try(Statement statement = conn.createStatement()){
+        try(
+                Statement statement = conn.createStatement();
+        ){
             ResultSet resultSet = statement.executeQuery(SQL_GET_ALL_STUDENTS);
             students = processResultSet(resultSet);
         }catch(SQLException e){
@@ -28,12 +31,48 @@ public class StudentDAO implements DAO<Student, Integer>{
 
     @Override
     public Student create(Student entity) {
+        Connection conn = DatabaseUtils.getConnection();
+        try {
+            conn.setAutoCommit(false);
+            PreparedStatement stmt = conn.prepareStatement(SQL_INSERT_STUDENT, Statement.RETURN_GENERATED_KEYS);
+            stmt.setString(1, entity.getFirst_name());
+            stmt.setString(2, entity.getLast_name());
+            stmt.setString(3, entity.getEmail());
+            stmt.setInt(4, entity.getAge());
+            stmt.setString(5, entity.getCourse());
+            stmt.setInt(6, entity.getYear_level());
+            int affectedRows = stmt.executeUpdate();
+            if (affectedRows == 0) {
+                throw new SQLException("Creating student failed, no rows affected.");
+            }
+
+            // Get generated ID
+            try (ResultSet keys = stmt.getGeneratedKeys()) {
+                if (keys.next()) {
+                    int generatedId = keys.getInt(1);
+                    entity.setStudent_id(generatedId);
+                } else {
+                    throw new SQLException("Creating student failed, no ID obtained.");
+                }
+            }
+            conn.commit();
+            stmt.close();
+            return entity;
+
+            } catch (SQLException e){
+                try{
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    DatabaseUtils.handleSQLException("StudentDAO.create()", ex, LOGGER);
+                }
+        }
         return null;
     }
 
     @Override
     public Optional<Student> getOne(Integer student_id) {
-        try(PreparedStatement statement = DatabaseUtils.getConnection().prepareStatement(SQL_GET_STUDENT_BY_ID)){
+        Connection conn = DatabaseUtils.getConnection();
+        try(PreparedStatement statement = conn.prepareStatement(SQL_GET_STUDENT_BY_ID)){
             statement.setInt(1, student_id);
             ResultSet resultSet = statement.executeQuery();
             List<Student> students = processResultSet(resultSet);
